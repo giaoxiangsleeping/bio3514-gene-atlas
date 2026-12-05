@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+
+frontend/node_modules/
+frontend/dist/
+_template_reference/
+
+frontend/.npm-cache/
+frontend/*.log
+backend/*.log
+
+.backups/

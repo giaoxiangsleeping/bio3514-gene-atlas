@@ -1,0 +1,22 @@
+name: bio3514-gene-db
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: bio3514
+      POSTGRES_USER: bio3514_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-55432}:5432"
+    volumes:
+      - bio3514_pgdata:/var/lib/postgresql/data
+      - ./database/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+      - ./database/002_mapping_audit.sql:/docker-entrypoint-initdb.d/002_mapping_audit.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bio3514_admin -d bio3514"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+volumes:
+  bio3514_pgdata:
