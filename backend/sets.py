@@ -6,6 +6,7 @@ import io
 from functools import wraps
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from flask import Blueprint, Response, current_app, jsonify, request, session
 
 bp = Blueprint('sets', __name__, url_prefix='/api/v1/gene-sets')
@@ -45,6 +46,18 @@ def locked_set(cur, set_id, user_id):
     cur.execute('SELECT id,name,version FROM gene_set WHERE id=%s AND owner_id=%s FOR UPDATE',(set_id,user_id))
     return cur.fetchone()
 
+def record_history(cur, user_id, set_id, action, version, details):
+    cur.execute('INSERT INTO gene_set_history(owner_id,set_id,action,version,details) VALUES (%s,%s,%s,%s,%s)',
+                (user_id,set_id,action,version,Jsonb(details)))
+
+@bp.get('/history')
+@protected()
+def history(user_id):
+    with db() as conn, conn.cursor() as cur:
+        cur.execute('SELECT id,set_id,action,version,details,created_at FROM gene_set_history WHERE owner_id=%s ORDER BY id DESC LIMIT 200',(user_id,))
+        rows=cur.fetchall()
+    return jsonify(items=rows,limit=200)
+
 @bp.get('')
 @protected()
 def list_sets(user_id):
@@ -64,6 +77,7 @@ def create_set(user_id):
         with db() as conn,conn.cursor() as cur:
             cur.execute('INSERT INTO gene_set(owner_id,name) VALUES (%s,%s) RETURNING id,name,version,created_at',(user_id,name.strip()))
             result=cur.fetchone()
+            record_history(cur,user_id,result['id'],'create',result['version'],{'name':result['name']})
     except psycopg.errors.UniqueViolation:
         return jsonify(error='A set with this name already exists'),409
     return jsonify(result),201
@@ -92,8 +106,10 @@ def rename_set(user_id,set_id):
             if not target: return jsonify(error='Set not found'),404
             if target['version']!=version: return jsonify(error='Set changed; refresh and retry',version=target['version']),409
             if target['name'] != name:
+                old_name=target['name']
                 cur.execute('UPDATE gene_set SET name=%s,version=version+1 WHERE id=%s RETURNING id,name,version', (name,set_id))
                 target=cur.fetchone()
+                record_history(cur,user_id,set_id,'rename',target['version'],{'old_name':old_name,'new_name':name})
     except psycopg.errors.UniqueViolation:
         return jsonify(error='A set with this name already exists'),409
     return jsonify(target)
@@ -106,6 +122,9 @@ def delete_set(user_id,set_id):
         target=locked_set(cur,set_id,user_id)
         if not target: return jsonify(error='Set not found'),404
         if target['version']!=version: return jsonify(error='Set changed; refresh and retry',version=target['version']),409
+        cur.execute('SELECT gene_id FROM gene_set_member WHERE set_id=%s ORDER BY gene_id',(set_id,))
+        members=[row['gene_id'] for row in cur.fetchall()]
+        record_history(cur,user_id,set_id,'delete',version,{'name':target['name'],'gene_ids':members})
         cur.execute('DELETE FROM gene_set WHERE id=%s AND owner_id=%s',(set_id,user_id))
     return jsonify(deleted=set_id)
 
@@ -162,6 +181,7 @@ def add_members(user_id,set_id):
         for gene_id in new: cur.execute('INSERT INTO gene_set_member(set_id,gene_id) VALUES (%s,%s)',(set_id,gene_id))
         if new:
             cur.execute('UPDATE gene_set SET version=version+1 WHERE id=%s RETURNING version',(set_id,)); version=cur.fetchone()['version']
+            record_history(cur,user_id,set_id,'add_members',version,{'gene_ids':new})
     return jsonify(added=len(new),already_present=len(ids)-len(new),version=version)
 
 @bp.delete('/<int:set_id>/members/<int:gene_id>')
@@ -175,6 +195,7 @@ def remove_member(user_id,set_id,gene_id):
         cur.execute('DELETE FROM gene_set_member WHERE set_id=%s AND gene_id=%s RETURNING gene_id',(set_id,gene_id))
         if not cur.fetchone(): return jsonify(error='Member not found'),404
         cur.execute('UPDATE gene_set SET version=version+1 WHERE id=%s RETURNING version',(set_id,)); version=cur.fetchone()['version']
+        record_history(cur,user_id,set_id,'remove_member',version,{'gene_id':gene_id})
     return jsonify(removed=gene_id,version=version)
 
 @bp.get('/<int:set_id>/comparison')

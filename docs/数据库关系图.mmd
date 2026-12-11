@@ -1,0 +1,23 @@
+erDiagram
+    species ||--o{ gene : contains
+    species ||--o{ protein : contains
+    gene ||--o{ gene_alias : has
+    gene ||--o{ gene_protein : maps
+    protein ||--o{ gene_protein : maps
+    source ||--o{ import_batch : provides
+    import_batch ||--o{ gene_protein : records
+    import_batch ||--o{ annotation : records
+    import_batch ||--o{ import_rejection : rejects
+    import_batch ||--o{ import_unmapped : audits
+    protein ||--o{ annotation : has
+    go_term ||--o{ go_term_version : versions
+    go_term_version ||--o{ annotation : describes
+    app_user ||--o{ gene_set : owns
+    app_user ||--o{ gene_set_history : records
+    gene_set ||--o{ gene_set_member : contains
+    gene ||--o{ gene_set_member : member
+    import_failure {
+        bigint id PK
+        text snapshot_name
+        text reason
+    }

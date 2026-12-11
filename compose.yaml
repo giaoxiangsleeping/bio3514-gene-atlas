@@ -12,6 +12,8 @@ services:
       - bio3514_pgdata:/var/lib/postgresql/data
       - ./database/001_schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
       - ./database/002_mapping_audit.sql:/docker-entrypoint-initdb.d/002_mapping_audit.sql:ro
+      - ./database/003_set_history.sql:/docker-entrypoint-initdb.d/003_set_history.sql:ro
+      - ./database/004_import_failure.sql:/docker-entrypoint-initdb.d/004_import_failure.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U bio3514_admin -d bio3514"]
       interval: 3s

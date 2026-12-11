@@ -281,9 +281,21 @@ def protein_annotations(accession):
           WHERE a.protein_accession=%s AND a.batch_id=%s ORDER BY a.go_id,a.external_id LIMIT %s OFFSET %s''',(accession,snapshot['quickgo_id'],size,(page-1)*size)); rows=cur.fetchall()
     return jsonify(protein=protein,items=rows,page=page,page_size=size,total=total,snapshot=snapshot)
 
-from sets import bp as sets_blueprint
+from sets import bp as sets_blueprint, protected as maintainer_only, db as sets_connect
 app.extensions['auth_connect'] = auth_connect
 app.register_blueprint(sets_blueprint)
+
+@app.get('/api/v1/import-failures')
+@maintainer_only()
+def import_failures(user_id):
+    page,size=pagination()
+    with sets_connect() as conn, conn.cursor() as cur:
+        cur.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY')
+        cur.execute('SELECT count(*) AS total FROM import_failure')
+        total=cur.fetchone()['total']
+        cur.execute('SELECT id,snapshot_name,sha256,error_type,reason,occurred_at FROM import_failure ORDER BY id DESC LIMIT %s OFFSET %s',(size,(page-1)*size))
+        items=cur.fetchall()
+    return jsonify(items=items,page=page,page_size=size,total=total)
 
 if __name__ == '__main__':
     app.run(host='127.0.0.1',port=5000,debug=False)

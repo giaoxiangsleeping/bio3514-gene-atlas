@@ -15,6 +15,7 @@ beforeEach(()=>{
   const url=String(input);const method=options?.method||'GET'
   const reply=(data:unknown,status=200)=>({ok:status>=200&&status<300,status,json:async()=>structuredClone(data)})
   if(url==='/api/v1/gene-sets'&&method==='GET')return reply({items:model?[{id:model.id,name:model.name,version:model.version,member_count:model.members.length}]:[]})
+  if(url==='/api/v1/gene-sets/history'&&method==='GET')return reply({items:[{id:1,set_id:10,action:'create',version:1,created_at:'Sat, 05 Dec 2026 08:00:00 GMT',details:{name:'候选A'}}],limit:200})
   if(url==='/api/v1/gene-sets/10'&&method==='GET')return model?reply(model):reply({error:'missing'},404)
   if(url==='/api/v1/gene-sets/10'&&(method==='PATCH'||method==='DELETE')){
    const body=JSON.parse(String(options?.body));const headers=new Headers(options?.headers)
@@ -30,6 +31,12 @@ beforeEach(()=>{
 afterEach(()=>{cleanup();vi.restoreAllMocks();vi.unstubAllGlobals()})
 
 describe('collection management',()=>{
+ it('loads collection history on request',async()=>{
+  const person=userEvent.setup()
+  render(<GeneSets user={user} authStatus="ready" goTo={()=>{}} snapshot=""/>)
+  await person.click(screen.getByRole('button',{name:'查看记录'}))
+  expect(await screen.findByText('创建集合 · 集合 #10')).toBeTruthy()
+ })
  it('renames a collection and refreshes its displayed version',async()=>{
   const person=userEvent.setup()
   render(<GeneSets user={user} authStatus="ready" goTo={()=>{}} snapshot=""/>)

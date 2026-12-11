@@ -1,5 +1,7 @@
 """Gene-set integration checks; run only against an isolated disposable test database."""
 import os,sys,csv,io
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from pathlib import Path
 import psycopg
 from psycopg import sql
@@ -16,17 +18,21 @@ with psycopg.connect(**config) as conn,conn.cursor() as cur:
     cur.execute("INSERT INTO species VALUES (9606,'Homo sapiens')")
     cur.execute("INSERT INTO gene(namespace,external_id,species_id,symbol) VALUES ('NCBI Gene','1',9606,'A'),('NCBI Gene','2',9606,'B'),('NCBI Gene','3',9606,'C'),('NCBI Gene','4',9606,' =SUM(1,1)') RETURNING id")
     a,b,c,formula=[r[0] for r in cur.fetchall()]
+    cur.execute("INSERT INTO import_failure(snapshot_name,error_type,reason) VALUES ('fixture.gz','ValueError','invalid fixture')")
 
 client=app.test_client(); headers={'X-CSRF-Token':'test-csrf'}
 assert client.get('/api/v1/gene-sets').status_code==401
+assert client.get('/api/v1/import-failures').status_code==401
 assert client.get('/api/v1/gene-sets/1/export').status_code==401
 # Session injection exercises authorization and set behavior without submitting a login.
 def identity(user_id,role='maintainer'):
     with client.session_transaction() as s:
         s.clear(); s.update(user_id=user_id,username='test',role=role,csrf_token='test-csrf')
 identity(reader,'reader'); assert client.get('/api/v1/gene-sets').status_code==403
+assert client.get('/api/v1/import-failures').status_code==403
 assert client.get('/api/v1/gene-sets/1/export').status_code==403
 identity(owner)
+assert client.get('/api/v1/import-failures').json['items'][0]['reason']=='invalid fixture'
 assert client.post('/api/v1/gene-sets',json={'name':'A'}).status_code==403
 assert client.post('/api/v1/gene-sets',headers=headers,json={'name':' '}).status_code==400
 r=client.post('/api/v1/gene-sets',headers=headers,json={'name':'A'}); assert r.status_code==201,r.json
@@ -82,6 +88,34 @@ assert client.delete(f'/api/v1/gene-sets/{manage}',headers=headers,json={'versio
 assert client.get(f'/api/v1/gene-sets/{manage}').json['members'][0]['id']==a
 assert client.delete(f'/api/v1/gene-sets/{manage}',headers=headers,json={'version':3}).status_code==200
 assert client.get(f'/api/v1/gene-sets/{manage}').status_code==404
+history=client.get('/api/v1/gene-sets/history')
+assert history.status_code==200
+events=[item for item in history.json['items'] if item['set_id']==manage]
+assert [item['action'] for item in events]==['delete','rename','add_members','create']
+assert events[0]['details']['gene_ids']==[a]
+identity(other)
+assert not any(item['set_id']==manage for item in client.get('/api/v1/gene-sets/history').json['items'])
+identity(owner)
+r=client.post('/api/v1/gene-sets',headers=headers,json={'name':'concurrency'})
+concurrent_set=r.json['id']
+barrier=Barrier(2)
+def concurrent_add(gene_id):
+    worker=app.test_client()
+    with worker.session_transaction() as s:
+        s.update(user_id=owner,username='test',role='maintainer',csrf_token='test-csrf')
+    barrier.wait(timeout=10)
+    return worker.post(f'/api/v1/gene-sets/{concurrent_set}/members',headers=headers,
+                       json={'version':1,'gene_ids':[gene_id]}).status_code
+with ThreadPoolExecutor(max_workers=2) as pool:
+    statuses=list(pool.map(concurrent_add,[a,b]))
+assert sorted(statuses)==[200,409], statuses
+assert len(client.get(f'/api/v1/gene-sets/{concurrent_set}').json['members'])==1
+with psycopg.connect(**config) as conn:
+    conn.execute('REVOKE INSERT ON gene_set_history FROM bio3514_sets')
+assert client.post('/api/v1/gene-sets',headers=headers,json={'name':'must-roll-back'}).status_code==503
+with psycopg.connect(**config) as conn:
+    assert conn.execute("SELECT count(*) FROM gene_set WHERE name='must-roll-back'").fetchone()[0]==0
+    conn.execute('GRANT INSERT ON gene_set_history TO bio3514_sets')
 with psycopg.connect(**config) as conn,conn.cursor() as cur:
     cur.execute('SELECT count(*) FROM gene WHERE id=%s',(a,)); assert cur.fetchone()[0]==1
     cur.execute('SELECT count(*) FROM gene_set_member WHERE set_id=%s',(manage,)); assert cur.fetchone()[0]==0

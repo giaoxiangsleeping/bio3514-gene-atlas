@@ -4,7 +4,7 @@ import psycopg
 from psycopg import sql
 
 password = os.environ['DB_READER_PASSWORD']
-with psycopg.connect(host='127.0.0.1', port=os.environ.get('POSTGRES_PORT','55432'), dbname='bio3514', user='bio3514_admin', password=os.environ['POSTGRES_PASSWORD']) as conn:
+with psycopg.connect(host=os.environ.get('DB_HOST','127.0.0.1'), port=os.environ.get('POSTGRES_PORT','55432'), dbname='bio3514', user='bio3514_admin', password=os.environ['POSTGRES_PASSWORD']) as conn:
     with conn.cursor() as cur:
         cur.execute("SELECT 1 FROM pg_roles WHERE rolname = 'bio3514_reader'")
         if cur.fetchone() is None:

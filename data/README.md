@@ -23,12 +23,14 @@
 
 `fetch_snapshot.py` 是再次访问外部服务获取新数据的程序，依赖 `data/requirements.txt`；数据源可能变化，新获取的文件不保证与既有快照相同，也不保证能复现旧筛选过程。重建现有项目时应使用随附快照，无须重新下载。程序默认拒绝覆盖已有输出。
 
+`identifier_mapping.tsv` 是由审计快照生成的 200 行 GeneID 到 UniProtKB accession 映射，生成程序为 `../tools/export_mapping.py`；筛选和注释去重规则见 `../docs/P01标识映射与去重.md`。
+
 这些材料重建公共参考数据、表结构及新创建的维护者账户；它们**不是现有数据库的完整备份**，不包含当前维护者密码、用户创建的候选集合及其成员。
 
 ## 来源与归属
 
-- 蛋白条目：UniProt Consortium，UniProtKB，查询条件 `(organism_id:9606) AND (reviewed:true) AND (database:GeneID)`，按 accession 排序；查询 URL 和 UniProt 版本保存在各快照中。数据来源见 [UniProt](https://www.uniprot.org/)；UniProt 的数据集描述声明 CC BY 4.0，见 [UniProt 数据集许可信息](https://sparql.uniprot.org/.well-known/void)。具体发布快照前仍应核对 UniProt 对所用 REST 数据及第三方嵌入内容的适用条款。
+- 蛋白条目：UniProt Consortium，UniProtKB，查询条件 `(organism_id:9606) AND (reviewed:true) AND (database:GeneID)`，按 accession 排序；查询 URL 和 UniProt 版本保存在各快照中。[UniProt 官方许可说明](https://rest.uniprot.org/help/license)将 CC BY 4.0 用于其数据库的可版权保护部分，并说明不保证数据无误，部分数据可能涉及专利或其他权利；本项目只做子集筛选和格式转换，保留了来源信息。
 - GO 术语和注释：通过 [EMBL-EBI QuickGO](https://www.ebi.ac.uk/QuickGO/) 接口获取；QuickGO 提供 Gene Ontology 术语和注释数据。Gene Ontology Consortium 数据及产品按 [GO 使用与许可说明](https://geneontology.org/docs/use-and-license/) 采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)，包含署名及免责声明要求；本项目对数据进行了子集筛选、格式打包和数据库字段转换。数据按原样提供，无保证；权利及免责声明以原许可为准。
-- QuickGO 注释中的 `assignedBy`、`reference` 和其他来源字段保留在快照中；数据库详情保留对应的来源和参考信息。有关 GOA/QuickGO 数据引用，请参阅 [EMBL-EBI GOA 常见问题](https://www.ebi.ac.uk/GOA/faq)。第三方来源字段可能有各自要求，不能仅凭 GO 的许可页面断言所有嵌入内容使用条款完全相同。
+- QuickGO 注释中的 `assignedBy`、`reference` 和其他来源字段保留在快照中；数据库详情保留对应的来源和参考信息。按 [EMBL-EBI GOA 常见问题](https://www.ebi.ac.uk/GOA/faq)建议引用 Huntley et al., *The GOA database*, 2015, [doi:10.1093/nar/gku1113](https://doi.org/10.1093/nar/gku1113)。EMBL-EBI 说明其数据可涉及原始数据权利人的额外权利，详见 [EMBL-EBI 使用条款](https://www.ebi.ac.uk/about/terms-of-use/)。
 
 以上数据许可与项目源代码及前端模板的许可是不同事项；前端模板归属见 `../frontend/TEMPLATE.md`。本文件不为尚未选定的项目自有代码许可证作声明。

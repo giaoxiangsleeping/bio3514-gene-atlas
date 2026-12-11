@@ -8,12 +8,19 @@ type Rejection={id:number;source_identifier:string|null;reason:string}
 type Unmapped={id:number;accession:string;reason:string;details:{gene_ids?:string[];gene_entry_count?:number}}
 type ListResult={items:Batch[];page:number;page_size:number;total:number}
 type DetailResult={batch:Batch;rejections:{items:Rejection[];page:number;page_size:number;total:number};unmapped:{status:string;items:Unmapped[];page:number;page_size:number;total:number|null}}
+type Failure={id:number;snapshot_name:string;sha256:string|null;error_type:string;reason:string;occurred_at:string}
 const statuses:Record<string,string>={completed:'已完成',running:'进行中',failed:'失败'}
 function dateUTC(value:string){const date=new Date(value);return Number.isNaN(date.valueOf())?'时间未知':date.toISOString().slice(0,19).replace('T',' ')+' UTC'}
 function safeUrl(value:string){try{const url=new URL(value);return ['http:','https:'].includes(url.protocol)?url.href:null}catch{return null}}
 async function get<T>(url:string,signal:AbortSignal):Promise<T>{const response=await fetch(url,{signal});if(!response.ok)throw new Error(response.status===404?'批次不存在。':'暂时无法加载导入记录，请确认后端和数据库已启动。');return await response.json() as T}
 
-export function ImportsPage(){
+function FailuresPanel(){
+ const [items,setItems]=useState<Failure[]|null>(null);const [error,setError]=useState('');const [loading,setLoading]=useState(false)
+ async function load(){setLoading(true);setError('');try{const response=await fetch('/api/v1/import-failures?page=1&page_size=20');if(!response.ok)throw new Error('无法加载失败记录，请检查维护者登录状态。');const result=await response.json() as {items:Failure[]};setItems(result.items)}catch(e){setError((e as Error).message)}finally{setLoading(false)}}
+ return <Card className="import-detail"><div className="import-detail-head"><div><div className="section-kicker">FAILED IMPORTS</div><h2>导入失败记录</h2><p>仅维护者可查看最近 20 条；数据库不可用时可能无法记录失败原因。</p></div><Button variant="outline" size="sm" disabled={loading} onClick={load}>{loading?'加载中…':items?'刷新记录':'查看记录'}</Button></div>{error&&<p role="alert">{error}</p>}{items?.length===0&&<p className="set-empty-inline">暂无失败记录。</p>}{items&&items.length>0&&<div className="rejection-list">{items.map(item=><div className="rejection-row" key={item.id}><strong>{item.snapshot_name}</strong><span>{dateUTC(item.occurred_at)} · {item.error_type}<br/>{item.reason}</span></div>)}</div>}</Card>
+}
+
+export function ImportsPage({isMaintainer=false}:{isMaintainer?:boolean}){
  const [page,setPage]=useState(1);const [list,setList]=useState<ListResult|null>(null);const [listLoading,setListLoading]=useState(true);const [listError,setListError]=useState('')
  const [selected,setSelected]=useState<number|null>(null);const [detail,setDetail]=useState<DetailResult|null>(null);const [detailPage,setDetailPage]=useState(1);const [detailLoading,setDetailLoading]=useState(false);const [detailError,setDetailError]=useState('');const [retry,setRetry]=useState(0)
  const [unmappedPage,setUnmappedPage]=useState(1)
@@ -36,7 +43,7 @@ export function ImportsPage(){
    <Card className="import-detail import-rejections"><div className="import-detail-head"><div><div className="section-kicker">MAPPING AUDIT</div><h2>映射筛选记录</h2><p>检查 UniProt 候选条目的映射范围</p></div><FileWarning size={21} className="import-icon"/></div><div className="import-notice"><Info size={16}/><p>{detail?.unmapped.status==='complete' ? `本次查询返回 ${batch.candidates_returned} 条，检查 ${batch.candidates_examined} 条，其中 ${detail.unmapped.total} 条不满足映射规则；剩余 ${batch.candidates_unexamined} 条未检查。被排除不代表没有生物学功能。` : detail?.unmapped.status==='not_applicable' ? '本批次为注释数据，映射筛选记录保存在对应的 UniProt 批次。' : '此历史批次没有保存映射筛选清单，无法判断未映射数量；未映射不代表没有生物学功能。'}</p></div>
    {detail?.unmapped.status==='complete' && <p className="import-kpi-note" style={{marginTop:'12px'}}>规则：每条蛋白质须恰有一个 GeneID、一个基因条目，并包含基因名称；检查到选满 200 条后停止。</p>}
    {detail?.unmapped.status==='complete' && (detail.unmapped.items.length ? <div className="rejection-list">{detail.unmapped.items.map(record=><div className="rejection-row" key={record.id}><strong>{record.accession}</strong><span>{record.reason.split(';').map(code=>({gene_id_count_not_one:'GeneID 数量不是 1',gene_entry_count_not_one:'基因条目数量不是 1',gene_symbol_missing:'缺少基因名称'}[code]||code)).join('；')}<br/><small>GeneID：{record.details.gene_ids?.join(', ')||'无'}</small></span></div>)}</div> : <div className="rejection-empty">已检查的候选条目均符合映射规则。</div>)}{detail?.unmapped.status==='complete' && (detail.unmapped.total||0)>0 && <div className="imports-pages"><span>筛选记录共 {detail.unmapped.total} 条 · 第 {unmappedPage} / {unmappedPages} 页</span><div><Button variant="outline" size="sm" disabled={unmappedPage<=1} onClick={()=>setUnmappedPage(unmappedPage-1)}>上一页</Button><Button variant="outline" size="sm" disabled={unmappedPage>=unmappedPages} onClick={()=>setUnmappedPage(unmappedPage+1)}>下一页</Button></div></div>}
-   <p className="import-kpi-note" style={{marginTop:'16px'}}>当前导入程序遇到无效数据会整批回滚，失败批次不会保留；下方仅显示已保存的拒绝明细。</p>
+   <p className="import-kpi-note" style={{marginTop:'16px'}}>无效导入会整批回滚；数据库可用时，失败原因另行记录。下方显示本批次已保存的拒绝明细。</p>
    {detail?.rejections.items.length ? <div className="rejection-list">{detail.rejections.items.map(record=><div className="rejection-row" key={record.id}><strong>{record.source_identifier||'未记录来源 ID'}</strong><span>{record.reason}</span></div>)}</div> : <div className="rejection-empty">此批次没有已保存的拒绝明细。</div>}{detail && detail.rejections.total>0 && <div className="imports-pages"><span>共 {detail.rejections.total} 条 · 第 {detailPage} / {rejectionPages} 页</span><div><Button variant="outline" size="sm" disabled={detailPage<=1} onClick={()=>setDetailPage(detailPage-1)}>上一页</Button><Button variant="outline" size="sm" disabled={detailPage>=rejectionPages} onClick={()=>setDetailPage(detailPage+1)}>下一页</Button></div></div>}</Card></>}</div></div>
- </div>
+ {isMaintainer&&<FailuresPanel/>}</div>
 }

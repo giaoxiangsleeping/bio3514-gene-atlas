@@ -9,6 +9,7 @@ type SetSummary = {id:number;name:string;version:number;member_count:number}
 type SetDetail = {id:number;name:string;version:number;members:Gene[]}
 type Comparison = {left:{name:string};right:{name:string};intersection:Gene[];union:Gene[];left_only:Gene[];right_only:Gene[]}
 type Status = 'loading'|'ready'|'error'
+type HistoryEvent = {id:number;set_id:number;action:string;version:number;created_at:string;details:{name?:string;old_name?:string;new_name?:string;gene_ids?:number[];gene_id?:number}}
 
 async function api<T>(url:string,options:RequestInit={}):Promise<T> {
   const response=await fetch(url,options)
@@ -21,6 +22,22 @@ async function api<T>(url:string,options:RequestInit={}):Promise<T> {
 }
 function writeOptions(method:string,body:unknown,csrf:string):RequestInit {return {method,headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},body:JSON.stringify(body)}}
 function GeneLabels({items}:{items:Gene[]}) { return items.length ? <div className="set-tags">{items.map(g=><span key={g.id} className="set-tag"><strong>{g.symbol || '未命名'}</strong><small>{g.external_id}</small></span>)}</div> : <p className="set-empty-inline">没有基因</p> }
+
+function HistoryPanel() {
+  const [items,setItems]=useState<HistoryEvent[]|null>(null)
+  const [loading,setLoading]=useState(false)
+  const [error,setError]=useState('')
+  const labels:Record<string,string>={create:'创建集合',rename:'重命名',add_members:'添加成员',remove_member:'移除成员',delete:'删除集合'}
+  async function load() {
+    setLoading(true);setError('')
+    try {const result=await api<{items:HistoryEvent[]}>('/api/v1/gene-sets/history');setItems(result.items)}
+    catch(e){setError((e as Error).message)}finally{setLoading(false)}
+  }
+  return <Card className="set-panel"><div className="set-panel-heading"><div><div className="section-kicker">ACTIVITY HISTORY</div><h2>集合操作记录</h2><p>展示最近 200 条记录；启用历史记录以前的操作无法追溯。</p></div><Button variant="outline" size="sm" disabled={loading} onClick={load}>{loading?'加载中…':items?'刷新记录':'查看记录'}</Button></div>
+    {error&&<p role="alert">{error}</p>}{items?.length===0&&<p className="set-empty-inline">暂无记录。</p>}
+    {items&&items.length>0&&<div className="set-member-list">{items.map(item=><div className="set-gene-row" key={item.id}><div><strong>{labels[item.action]||item.action} · 集合 #{item.set_id}</strong><small>{new Date(item.created_at).toLocaleString()} · 版本 {item.version}{item.details.name?` · ${item.details.name}`:''}{item.details.old_name?` · ${item.details.old_name} → ${item.details.new_name}`:''}{item.details.gene_ids?` · ${item.details.gene_ids.length} 个基因`:''}{item.details.gene_id?` · 基因 ID ${item.details.gene_id}`:''}</small></div></div>)}</div>}
+  </Card>
+}
 
 export function GeneSets({user,authStatus,goTo,snapshot}:{user:UserSession|null;authStatus:Status;goTo:(url:string)=>void;snapshot:string}) {
   const [sets,setSets]=useState<SetSummary[]>([])
@@ -128,5 +145,6 @@ export function GeneSets({user,authStatus,goTo,snapshot}:{user:UserSession|null;
       <div className="sets-main">{!selected?<Card className="sets-gate compact"><Layers3 size={25}/><h2>开始整理基因</h2><p>在左侧创建或选择一个集合。</p></Card>:detailLoading?<Card className="sets-gate compact"><p>正在加载集合…</p></Card>:detail?<><Card className="set-panel"><div className="set-panel-heading"><div><div className="section-kicker">SELECTED COLLECTION</div><h2>{detail.name}</h2><p>{detail.members.length} 个基因 · 版本 {detail.version}</p></div><span className="dataset-chip">仅创建者可见</span></div><div className="set-management"><Button variant="outline" size="sm" disabled={busy||exporting||searching||comparing} onClick={()=>{setNewName(detail.name);setRenaming(true);setError('');setMessage('')}}><Pencil size={14}/> 重命名</Button><Button variant="outline" size="sm" disabled={busy||exporting||searching||comparing} onClick={deleteSet} className="set-delete-button"><Trash2 size={14}/> 删除集合</Button></div>{renaming&&<form className="set-rename" onSubmit={renameSet}><label htmlFor="rename-set">新的集合名称</label><div><input id="rename-set" value={newName} onChange={e=>setNewName(e.target.value)} maxLength={100} required autoFocus/><Button type="submit" size="sm" disabled={busy||!newName.trim()} className="sets-primary">保存</Button><Button type="button" variant="outline" size="sm" disabled={busy} onClick={()=>setRenaming(false)}>取消</Button></div></form>}<form className="sets-search" onSubmit={search}><label htmlFor="set-gene-query">搜索基因并添加</label><div><span className="sets-search-input"><Search size={17}/><input id="set-gene-query" value={query} onChange={e=>setQuery(e.target.value)} maxLength={100} placeholder="输入基因名、GeneID 或蛋白质编号"/></span><Button type="submit" disabled={busy||searching||!query.trim()} className="sets-primary">{searching?'搜索中…':'查找基因'}</Button></div></form>{queryResults!==null&&<div className="set-search-results">{queryResults.length===0?<p className="set-empty-inline">没有找到匹配的基因。</p>:queryResults.map(g=><div className="set-gene-row" key={g.id}><div><strong>{g.symbol||'未命名'}</strong><small>GeneID {g.external_id}</small></div><Button variant="outline" size="sm" disabled={busy||detail.members.some(m=>m.id===g.id)} onClick={()=>changeMember(g.id)}>{detail.members.some(m=>m.id===g.id)?'已添加':'+ 添加'}</Button></div>)}</div>}</Card>
       <Card className="set-panel"><div className="set-panel-heading"><div><div className="section-kicker">MEMBERS</div><h2>集合成员 <span className="count-pill">{detail.members.length}</span></h2><p>集合中每个基因仅保留一次；导出包含完整集合。</p></div><Button variant="outline" size="sm" disabled={busy||exporting} onClick={exportMembers}><Download size={15}/>{exporting?'导出中…':'导出 CSV'}</Button></div>{detail.members.length===0?<p className="set-empty-inline set-empty-box">当前集合还没有基因，可在上方搜索并添加。</p>:<div className="set-member-list">{detail.members.map(g=><div className="set-gene-row" key={g.id}><div><strong>{g.symbol||'未命名'}</strong><small>GeneID {g.external_id}</small></div><button className="set-remove" disabled={busy} onClick={()=>changeMember(g.id,true)} aria-label={`从集合移除 ${g.symbol||g.external_id}`}><Trash2 size={15}/> 移除</button></div>)}</div>}</Card>
       <Card className="set-panel"><div className="set-panel-heading"><div><div className="section-kicker">COMPARE COLLECTIONS</div><h2>比较集合</h2><p>以当前集合为左侧，查看交集、并集和差集。</p></div><GitCompareArrows size={21} className="set-icon"/></div><form className="sets-compare" onSubmit={compare}><label htmlFor="set-other">选择另一个集合</label><div><select id="set-other" value={other} onChange={e=>{setOther(e.target.value);setComparison(null)}} required><option value="">请选择集合</option>{sets.filter(s=>s.id!==detail.id).map(s=><option value={s.id} key={s.id}>{s.name}</option>)}</select><Button type="submit" className="sets-primary" disabled={!other||busy||comparing}>{comparing?'比较中…':'比较集合'}</Button></div>{sets.length<2&&<p className="set-list-note">至少需要两个集合才能比较。</p>}</form>{comparison&&<div className="comparison-grid">{([['交集',comparison.intersection],['并集',comparison.union],[`${comparison.left.name} 独有`,comparison.left_only],[`${comparison.right.name} 独有`,comparison.right_only]] as [string,Gene[]][]).map(([label,genes])=><section className="comparison-box" key={label}><h3>{label}<span>{genes.length}</span></h3><GeneLabels items={genes}/></section>)}</div>}</Card></>:<Card className="sets-gate compact"><p>无法加载集合，请重新选择。</p></Card>}</div></div>
+      <HistoryPanel/>
     </>}</div>
 }

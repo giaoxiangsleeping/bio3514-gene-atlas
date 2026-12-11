@@ -1,0 +1,10 @@
+.git
+.env
+.backups
+.venv
+**/__pycache__
+**/*.pyc
+**/*.log
+frontend/node_modules
+frontend/dist
+frontend/.npm-cache

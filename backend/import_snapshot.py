@@ -3,6 +3,7 @@ import gzip
 import hashlib
 import json
 import os
+import sys
 import argparse
 from datetime import datetime
 from pathlib import Path
@@ -13,6 +14,29 @@ from psycopg.types.json import Jsonb
 SNAPSHOT = Path(__file__).resolve().parents[1] / 'data' / 'snapshot.json.gz'
 
 def import_snapshot(connection, snapshot=SNAPSHOT):
+    """Import atomically; after rollback, persist a failure record when the database is available."""
+    snapshot = Path(snapshot)
+    try:
+        return _import_snapshot(connection, snapshot)
+    except Exception as error:
+        # This transaction is separate from the rolled-back import. If the DB itself is
+        # unavailable, preserve the original error and report that audit logging failed.
+        try:
+            try:
+                digest = hashlib.sha256(snapshot.read_bytes()).hexdigest()
+            except OSError:
+                digest = None
+            reason = str(error) or type(error).__name__
+            for path in (str(snapshot.resolve()), str(snapshot)):
+                reason = reason.replace(path, snapshot.name or 'unknown')
+            with connection.transaction():
+                connection.execute('INSERT INTO import_failure(snapshot_name,sha256,error_type,reason) VALUES (%s,%s,%s,%s)',
+                                   (snapshot.name or 'unknown',digest,type(error).__name__,reason[:1000]))
+        except Exception:
+            print('Import failure could not be recorded in the database.', file=sys.stderr)
+        raise
+
+def _import_snapshot(connection, snapshot=SNAPSHOT):
     digest = hashlib.sha256(snapshot.read_bytes()).hexdigest()
     with gzip.open(snapshot, 'rt', encoding='utf-8') as stream:
         data = json.load(stream)

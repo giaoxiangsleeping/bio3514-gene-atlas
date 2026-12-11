@@ -4,7 +4,7 @@ import psycopg
 from psycopg import sql
 from werkzeug.security import generate_password_hash
 
-with psycopg.connect(host='127.0.0.1', port=os.environ.get('POSTGRES_PORT','55432'), dbname='bio3514', user='bio3514_admin', password=os.environ['POSTGRES_PASSWORD']) as conn:
+with psycopg.connect(host=os.environ.get('DB_HOST','127.0.0.1'), port=os.environ.get('POSTGRES_PORT','55432'), dbname='bio3514', user='bio3514_admin', password=os.environ['POSTGRES_PASSWORD']) as conn:
     with conn.cursor() as cur:
         cur.execute("SELECT 1 FROM pg_roles WHERE rolname='bio3514_auth'")
         password=sql.Literal(os.environ['DB_AUTH_PASSWORD'])

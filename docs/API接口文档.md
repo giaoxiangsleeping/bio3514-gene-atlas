@@ -1,5 +1,7 @@
 # BIO3514 基因功能注释数据库 API 文档
 
+机器可读的 OpenAPI 3.0 规范见 `openapi.json`；它与 Flask 路由的覆盖关系由 `tests/test_openapi.py` 检查。
+
 本文依据当前 Flask 实现编写，适用于本机开发环境。接口根地址为 `http://127.0.0.1:5000/api/v1`；前端开发服务器通过 `/api` 代理访问同一后端。除 CSV 外，响应为 JSON。路径中的 `gene_id`、`set_id` 和 `batch_id` 是本系统的数据库 ID，不等同于 NCBI Gene ID。
 
 ## 通用约定
@@ -26,10 +28,12 @@
 | GET | `/statistics/annotations` | 公开 | 查看注释统计 |
 | GET | `/import-batches` | 公开 | 查看导入批次 |
 | GET | `/import-batches/{batch_id}` | 公开 | 查看批次及筛选记录 |
+| GET | `/import-failures` | 维护者 | 查看导入失败原因 |
 | POST | `/auth/login` | 公开 | 维护者登录 |
 | GET | `/auth/session` | 已登录 | 查看当前会话和 CSRF 令牌 |
 | POST | `/auth/logout` | 已登录＋CSRF | 退出登录 |
 | GET | `/gene-sets` | 维护者 | 列出本人集合 |
+| GET | `/gene-sets/history` | 维护者 | 查看本人最近 200 条集合操作记录 |
 | POST | `/gene-sets` | 维护者＋CSRF | 创建集合 |
 | GET | `/gene-sets/{set_id}` | 维护者 | 查看集合和成员 |
 | PATCH | `/gene-sets/{set_id}` | 维护者＋CSRF | 修改集合名称 |
@@ -93,7 +97,11 @@ GET /api/v1/proteins?go_all=GO:0005515,GO:0005634&species=9606
 - `rejections`：分页结果；项包含 `id`、`source_identifier`、`reason`。
 - `unmapped`：包含 `status` 和分页字段；项包含 `id`、`accession`、`reason`、`details`。只有审计状态为 `complete` 时 `total` 才是已记录数量；未记录或不适用时为 null，不能解释为零。
 
-导入失败会回滚，当前实现不保证保留失败批次日志。
+导入失败会回滚，失败的批次不会保留。数据库可用时，失败原因单独保存在 `import_failure` 中；如果数据库不可用，无法保证保存该记录。
+
+### GET /import-failures
+
+需要维护者会话。支持 `page`、`page_size`，返回分页字段；每项包含 `id`、`snapshot_name`、`sha256`（文件不可读取时可能为空）、`error_type`、`reason` 和 `occurred_at`。记录只保存文件名，不保存本机路径；迁移前的失败记录无法补录。
 
 ## 认证与维护者接口
 
@@ -116,6 +124,10 @@ GET /api/v1/proteins?go_all=GO:0005515,GO:0005634&species=9606
 ### GET /gene-sets
 
 返回 `items` 和 `limit`（500）。每项为 `id`、`name`、`version`、`created_at`、`member_count`；仅列出本人集合，最多 500 项。
+
+### GET /gene-sets/history
+
+返回本人最近 200 条集合操作记录及 `limit`。每项包括 `id`、`set_id`、`action`、`version`、`details` 和 `created_at`；包括创建、改名、成员变更和删除。迁移前发生的操作无法追溯；集合删除后历史仍保留。集合写入及其历史记录在同一事务中提交或回滚。
 
 ### POST /gene-sets
 

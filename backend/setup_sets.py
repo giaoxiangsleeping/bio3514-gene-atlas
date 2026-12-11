@@ -16,4 +16,7 @@ with psycopg.connect(host=os.environ.get('DB_HOST','127.0.0.1'),port=os.environ.
         cur.execute('GRANT INSERT, UPDATE, DELETE ON gene_set TO bio3514_sets')
         cur.execute('GRANT INSERT, DELETE ON gene_set_member TO bio3514_sets')
         cur.execute('GRANT USAGE, SELECT ON SEQUENCE gene_set_id_seq TO bio3514_sets')
+        cur.execute('GRANT SELECT, INSERT ON gene_set_history TO bio3514_sets')
+        cur.execute('GRANT SELECT ON import_failure TO bio3514_sets')
+        cur.execute('GRANT USAGE, SELECT ON SEQUENCE gene_set_history_id_seq TO bio3514_sets')
 print('Restricted gene-set role configured.')

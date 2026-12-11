@@ -31,4 +31,16 @@ with psycopg.connect(os.environ['DATABASE_URL']) as conn:
         assert c.fetchone()[0] == 2, 'Failed import left batch rows behind'
         c.execute('SELECT count(*) FROM annotation')
         assert c.fetchone()[0] == 768, 'Failed import changed annotations'
-    print('Import checks passed: counts, NOT, repeat and rollback.')
+        c.execute("SELECT count(*) FROM import_failure WHERE snapshot_name='invalid.json.gz' AND error_type='ForeignKeyViolation' AND length(reason)>0")
+        assert c.fetchone()[0] == 1, 'Failed import reason was not retained'
+    conn.commit()
+    with tempfile.TemporaryDirectory() as directory:
+        missing=Path(directory)/'missing.json.gz'
+        try: import_snapshot(conn,missing)
+        except FileNotFoundError: pass
+        else: raise AssertionError('Missing snapshot was accepted')
+        with conn.cursor() as c:
+            c.execute("SELECT sha256,reason FROM import_failure WHERE snapshot_name='missing.json.gz'")
+            digest,reason=c.fetchone()
+            assert digest is None and directory not in reason
+    print('Import checks passed: counts, NOT, repeat, rollback and failure audit.')
